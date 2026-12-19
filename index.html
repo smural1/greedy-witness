@@ -61,6 +61,21 @@ const RULE_TEXT={earliest:'The scheduler always books the <b>earliest-starting</
 function greedy(iv,rule){const c=[];for(const x of iv.slice().sort(RULES[rule]))if(c.every(y=>!overlaps(y,x)))c.push(x);return c;}
 function optimum(iv){let best=[];for(let m=1;m<1<<iv.length;m++){const p=iv.filter((_,i)=>m>>i&1);if(p.length>best.length&&p.every((x,i)=>p.slice(i+1).every(y=>!overlaps(x,y))))best=p;}return best;}
 function utcDay(d){return Math.floor(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())/864e5);}
+const STORE_KEY='greedy-witness';
+function decodeProgress(raw){
+  try {
+    const days=JSON.parse(raw||'{}')?.days;
+    if(!days||typeof days!=='object'||Array.isArray(days))return {days:{}};
+    return {days:Object.fromEntries(Object.entries(days).filter(([day,value])=>
+      /^[0-9]{1,7}$/.test(day)&&Number.isSafeInteger(value?.tries)&&value.tries>0)
+      .map(([day,value])=>[day,{tries:value.tries}]))};
+  } catch {return {days:{}};}
+}
+function loadProgress(read){try{return decodeProgress(read());}catch{return {days:{}};}}
+function keepProgress(store,day,tries,write){
+  store.days[day]={tries};
+  try{write(JSON.stringify(store));}catch{} // The result still works without persistent storage.
+}
 const now=new Date();
 const day=utcDay(now);
 // First public puzzle day; must match the actual release date (QA-README).
@@ -71,7 +86,7 @@ const t=pool[(Math.floor(day/2)*7+day)%pool.length];
 const off=day%3;
 const board=t.board.map((iv,i)=>({id:String.fromCharCode(65+i),start:H0+off+iv.start,end:H0+off+iv.end}));
 const sel=new Set();let attempts=0,solved=false;
-const store=JSON.parse(localStorage.getItem('greedy-witness')||'{}');
+const store=loadProgress(()=>localStorage.getItem(STORE_KEY));
 const $=id=>document.getElementById(id);
 const fmt=h=>`${String(h).padStart(2,'0')}:00`;
 $('dateLine').textContent=now.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})+' (UTC) · same jobs for everyone today';
@@ -97,7 +112,7 @@ function test(){const set=board.filter(x=>sel.has(x.id));
   if(solved)return;attempts++;
   const g=greedy(set,rule),o=optimum(set),gap=o.length-g.length;
   if(gap>0&&set.length===3){solved=true;const tries=attempts;
-    const prev=store.days||{};prev[day]={tries};localStorage.setItem('greedy-witness',JSON.stringify({days:prev}));
+    keepProgress(store,day,tries,value=>localStorage.setItem(STORE_KEY,value));const prev=store.days;
     msg.className='msg ok';msg.innerHTML=`That breaks the rule. These 3 jobs: the rule books <b>${g.length}</b>, but <b>${o.length}</b> fit. Solved in ${tries} ${tries===1?'try':'tries'}.`;
     draw({greedy:g,opt:o});
     $('shareBtn').style.display='block';
